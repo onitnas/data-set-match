@@ -126,6 +126,7 @@ services:
       LS_JAVA_OPTS: -Xms256m -Xmx512m
     volumes:
       - ./ingestion/pipeline:/usr/share/logstash/pipeline:ro
+      - ./training/data/players:/usr/share/logstash/player-profiles:ro
       - ./ingestion/pipelines.yml:/usr/share/logstash/config/pipelines.yml:ro
       - logstash-data:/usr/share/logstash/data
     depends_on:

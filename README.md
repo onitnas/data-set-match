@@ -280,9 +280,9 @@ curl -s 'http://localhost:9200/tennis-predictions/_search?size=3&sort=timestamp:
 le previsioni salvate su Elasticsearch attraverso una dashboard. Nella directory `visualization` c'è un export della
 dashboard creata.
 
-Su un’installazione nuova, importa [general_dashboard.ndjson](visualization/general_dashboard.ndjson)
-per caricare insieme la dashboard e la sua data view, e [tabellone-tennis.ndjson](visualization/tabellone-tennis.ndjson)
-per il tabellone Canvas. Kibana li conserva nel volume `elasticsearch-data` tra un avvio e l’altro.
+Su un’installazione nuova, importa [il tabellone Canvas](visualization/data-set-match-dashboard.ndjson)
+per caricare il workpad e la visualizzazione incorporata. Un clic sul giocatore
+apre la sua scheda sotto l’elenco degli incontri.
 
 ## Licenza
 

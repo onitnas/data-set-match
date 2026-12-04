@@ -11,6 +11,17 @@ e seleziona una coppia di giocatori nella colonna **Incontri**. All’apertura v
 proposto il match con l’offset più recente. Il link di ciascun incontro conserva
 la selezione anche dopo un aggiornamento della pagina.
 
+Fai clic sul nome o sulla foto di un giocatore nel tabellone. Sotto **Incontri**
+si apre la sua scheda con i set e i game vinti nella partita. Fai clic
+sull’avversario per confrontare i valori, oppure su **Chiudi**.
+
+Per gli incontri con un profilo disponibile, la scheda mostra anche ranking,
+vittorie, sconfitte e titoli in singolare nella stagione del torneo. Logstash
+legge i profili da `training/data/players` all’avvio e associa le statistiche
+ai nuovi aggiornamenti tramite gli ID dei due giocatori. Dopo aver aggiornato
+i file con `python -m training.fetch_players`, riavvia Logstash per rileggerli.
+Gli incontri già archiviati senza profilo mostrano le statistiche del match.
+
 Il tabellone legge foto, servizio, punti e risultati dei set da `tennis-scores`.
 Il grafico mostra fino a 100 snapshot di `tennis-predictions` per l’incontro,
 in ordine di offset. Le due curve rappresentano i due giocatori. Quando la
@@ -31,7 +42,7 @@ punteggio di quella previsione. A partita conclusa compare il vincitore.
    del messaggio Kafka mostrato.
 
 Per installarlo su un altro Kibana 9.5.5, apri **Stack Management → Saved Objects
-→ Import** e scegli [tabellone-tennis.ndjson](tabellone-tennis.ndjson). Il file
+→ Import** e scegli [data-set-match-dashboard.ndjson](data-set-match-dashboard.ndjson). Il file
 include il workpad e la visualizzazione Vega incorporata. I dati restano nei
 due indici Elasticsearch del progetto.
 
@@ -49,10 +60,6 @@ su `http://elasticsearch:9200` nella rete Compose. Le porte pubblicate sono
 `127.0.0.1:9200` e `127.0.0.1:5601`; l'ambiente locale ha autenticazione
 disattivata. Dashboard e viste dati sono conservate nel volume Elasticsearch.
 
-Su un volume nuovo apri **Stack Management → Saved Objects → Import** e scegli
-[general_dashboard.ndjson](general_dashboard.ndjson). L’export include **General Dashboard**
-e la data view **Data Set Match Prediction**, associata a `tennis-predictions` con
-campo temporale `iso_timestamp`. Il tabellone Canvas ha un export separato.
 Per conservare gli oggetti usa `docker compose down` e riavvia lo stesso progetto.
 L’opzione `-v` elimina anche il volume Elasticsearch.
 
@@ -107,19 +114,19 @@ e scegli un intervallo temporale che includa le previsioni salvate.
 
 ## Modificare e salvare la dashboard
 
-Dopo aver modificato pannelli e layout in Kibana, premi **Save**. Per conservare
-le modifiche nel repository, riesportare la dashboard con le sue dipendenze:
+Dopo aver modificato il tabellone in Canvas, salva il workpad. Per conservarlo
+nel repository, esportalo insieme alla visualizzazione incorporata.
 
 ```bash
 curl -fsS -X POST 'http://localhost:5601/api/saved_objects/_export' \
   -H 'kbn-xsrf: true' -H 'Content-Type: application/json' \
-  --data '{"objects":[{"type":"dashboard","id":"133faf11-21c3-4265-be0a-a0008b16cfa8"}],"includeReferencesDeep":true}' \
-  -o visualization/general_dashboard.ndjson
+  --data '{"objects":[{"type":"canvas-workpad","id":"workpad-tabellone-tennis"}],"includeReferencesDeep":true}' \
+  -o visualization/data-set-match-dashboard.ndjson
 ```
 
-Per ripristinare la dashboard e la vista su un’installazione vuota:
+Per importare il tabellone su un’installazione vuota, esegui il comando seguente.
 
 ```bash
 curl -fsS -X POST 'http://localhost:5601/api/saved_objects/_import' \
-  -H 'kbn-xsrf: true' --form file=@visualization/general_dashboard.ndjson
+  -H 'kbn-xsrf: true' --form file=@visualization/data-set-match-dashboard.ndjson
 ```
