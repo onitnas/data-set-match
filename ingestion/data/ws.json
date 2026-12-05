@@ -23,7 +23,7 @@
           "label": "",
           "headers": [],
           "bodyType": "FILE",
-          "filePath": "./ingestion/data/ws/{{#if (lt (dataRaw 'replayState' 'index') 724)}}{{data 'replayState' 'index'}}{{setData 'inc' 'replayState' 'index' 1}}{{else}}724{{/if}}.json",
+          "filePath": "./ws/{{#if (lt (dataRaw 'replayState' 'index') (dataRaw 'replayState' 'lastIndex'))}}{{data 'replayState' 'index'}}{{setData 'inc' 'replayState' 'index' 1}}{{else}}{{data 'replayState' 'lastIndex'}}{{/if}}.json",
           "databucketID": "",
           "sendFileAsBody": true,
           "rules": [],
@@ -95,7 +95,7 @@
       "id": "9i2l",
       "name": "replayState",
       "documentation": "",
-      "value": "{\"index\": 0}"
+      "value": "{\"index\": 0, \"lastIndex\": 326}"
     }
   ],
   "callbacks": []

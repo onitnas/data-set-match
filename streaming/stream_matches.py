@@ -5,8 +5,8 @@ from pyspark.sql import functions as F
 from pyspark.sql.types import ArrayType, StringType, StructField, StructType
 from pyspark.ml import PipelineModel
 import json
-from pyspark.ml.functions import vector_to_array
 
+from streaming.match_probability import predict_match_probability
 from streaming.snapshot_features import build_snapshot_features, with_snapshot_score
 
 
@@ -152,7 +152,7 @@ if __name__ == "__main__":
             subset=schema["feature_columns"]
         )
 
-        predictions = model.transform(features)
+        predictions = predict_match_probability(model, features)
 
         output = predictions.unionByName(
             finished_matches, allowMissingColumns=True
@@ -163,7 +163,7 @@ if __name__ == "__main__":
             F.when(F.col("data.match.event_winner") == "First Player", 1.0)
             .when(F.col("data.match.event_winner") == "Second Player", 0.0)
         ).otherwise(
-            vector_to_array("probability")[1]
+            F.col("predicted_player_a_probability")
         )
         points = F.split(F.col("data.match.event_game_result"), "-")
         output = output.select(
