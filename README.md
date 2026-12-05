@@ -17,10 +17,13 @@ flowchart TD
     A[Feed live - WebSocket] --> C[Ingestion - Filebeat] --> L[Ingestion e filter - Logstash]
     L --> K[(Apache Kafka)]
     K --> S[Spark Structured Streaming]
+    K --> LS[Logstash - tabellone]
+    LS -->|tennis-scores| E
     M --> S
-    S --> E[(Elasticsearch)]
+    S -->|tennis-predictions| E[(Elasticsearch)]
     E --> B[Kibana - Dashboard]
 ```
+
 ## Mockoon o simili
 
 Per testare la demo quando non ci sono match `Masters 1000` e `Grand Slam` è possibile usare [Mockoon](https://github.com/mockoon/mockoon).
@@ -49,7 +52,7 @@ Il dataset di training è costruito per **singolo punto**.
 Esempio di una riga di dataset:
 
 | Nome | Valore | Breve descrizione |
-|---|---|---|
+| --- | --- | --- |
 | match_id | 12106804 | Identificativo dell’incontro. |
 | match_date | 2026-03-05 | Data dell’incontro. |
 | player_a_id | 13091 | Identificativo del giocatore A. |
@@ -83,19 +86,19 @@ Esempio di una riga di dataset:
 .venv/bin/python -m pip install -r training/requirements.txt
 ```
 
-2. `fetch_matches` scarica i match, nella nostra demo stiamo considerando solo match di Grand Slam e Masters 1000 relativi agli anni 2024, 2025, 2026.
+1. `fetch_matches` scarica i match, nella nostra demo stiamo considerando solo match di Grand Slam e Masters 1000 relativi agli anni 2024, 2025, 2026.
 
 ```bash
 .venv/bin/python -m training.fetch_matches
 ```
 
-3. `fetch_players` scarica i dati relativi ai giocatori presenti nei match trovati.
+1. `fetch_players` scarica i dati relativi ai giocatori presenti nei match trovati.
 
 ```bash
 .venv/bin/python -m training.fetch_players
 ```
 
-4. `prepare_dataset` crea i file parquet per l'addestramento del modello, li divide in `train.parquet`, `validation.parquet` e `test.parquet`.
+1. `prepare_dataset` crea i file parquet per l'addestramento del modello, li divide in `train.parquet`, `validation.parquet` e `test.parquet`.
 
 ```bash
 .venv/bin/python -m training.prepare_dataset
@@ -112,6 +115,10 @@ Il modello utilizzato è `GBTClassifier` con 17 feature.
 - `regular_score_a`, `regular_score_b`.
 - `is_tiebreak`, `tiebreak_target`, `tiebreak_score_a`, `tiebreak_score_b`.
 - `player_a_is_serving`.
+
+Durante l’inferenza Spark valuta ogni snapshot nei due ordini dei giocatori,
+riporta entrambe le probabilità allo stesso giocatore e ne fa la media. In
+questo modo l’ordine dei nomi nel feed non cambia la stima.
 
 **Prevenzione del data leakage:** le feature non contengono informazioni sul punto da prevedere o su eventi futuri.
 
@@ -152,7 +159,7 @@ selezionata quella di `API-tennis` di default, infine manda il contenuto JSON in
 3. `logstash` prende in input il JSON da `filebeat`, usa `filter` per filtrare i match che non sono
 `ATP Single` e che non rientrano in Masters 1000 e Grand Slam.
 
-Il programma `program` in `filebeat.yml` usa CEL: decodifica ogni messaggio JSON, trasforma un oggetto 
+Il programma `program` in `filebeat.yml` usa CEL: decodifica ogni messaggio JSON, trasforma un oggetto
 singolo in una lista di un elemento e pubblica un evento per ogni match nel campo `match`.
 
 Filebeat aggiunge `@timestamp` rappresenta l'istante di acquisizione, non l'orario del punto.
@@ -161,6 +168,14 @@ Logstash usa `match_id` come chiave Kafka e una sola pipeline worker, con elabor
 ## Kafka
 
 `kafka` conserva gli eventi nel topic `tennis-points`, configurato con una sola partizione.
+
+Nello stesso container Logstash, la seconda pipeline legge il topic, ai riavvii
+riprende dagli offset del gruppo e consegna gli eventi già accodati su disco.
+Scrive nell’indice `tennis-scores` un documento per `match_id` con punteggio,
+giocatori, foto e stato. Elasticsearch usa l’offset Kafka come versione del documento
+e scarta gli aggiornamenti con un offset inferiore nella stessa partizione.
+Il campo `document_id` identifica lo snapshot (`topic:partizione:offset`) e
+corrisponde all’ID della previsione Spark, quando disponibile.
 
 Su `kafka` possiamo controllare che i messaggi da `logstash` arrivino correttamente, da terminale
 lanciamo il comando:
@@ -188,8 +203,7 @@ dai quali ricava i ranking per stagione.
    e timestamp. Interpreta il JSON con uno schema esplicito e aggiunge
    `parse_ok` per indicare se il parsing è riuscito e l’ID è presente.
 
-2. `foreachBatch` passa il micro-batch a `process_batch()`, che separa gli
-   incontri con stato `Finished` dagli aggiornamenti in corso. Per questi
+2. Spark separa gli incontri con stato `Finished` dagli aggiornamenti in corso. Per questi
    ultimi mantiene gli eventi con parsing valido, stato da `Set 1` a
    `Set 5`.
 
@@ -209,27 +223,32 @@ dai quali ricava i ranking per stagione.
 6. Le previsioni vengono unite agli eventi `Finished`. Per gli incontri
    conclusi le probabilità vengono impostate a 1 per il vincitore e 0
    per lo sconfitto, usando `event_winner`, senza eseguire il modello
-   su questi eventi.
+   su questi eventi. Il documento finale conserva i set vinti e i game
+   dell’ultimo set riportati dal feed. Se il game è terminato e il feed
+   indica `-`, i campi dei punti correnti sono nulli.
 
 7. Una `select` prepara l’output con giocatori, torneo, stato, punteggio,
    probabilità, timestamp, partizione e offset. I campi del punteggio
    destinati alla visualizzazione vengono mantenuti separati dalla
    codifica usata dal modello.
 
-8. `write_predictions()` aggiunge `document_id`, `kafka_topic` e
-   `batch_id`, quindi scrive su Elasticsearch tramite
-   `.write.format("es")`. L’ID del documento è composto da
+8. Il DataFrame di output include `document_id` e `kafka_topic` e viene
+   scritto su Elasticsearch tramite `.writeStream.format("es")`. L’ID del documento è composto da
    topic, partizione e offset.
 
-9. Quando `process_batch()` termina correttamente, Spark registra il
+9. Dopo la scrittura su Elasticsearch, Spark registra il
    completamento del micro-batch nel checkpoint persistente.
    Il trigger è configurato con un intervallo di 5 secondi.
 
 Spark Structured Streaming salva gli offset Kafka e l’avanzamento
-dei micro-batch nel checkpoint `/app/checkpoints/kafka-reader`,
+dei micro-batch nel checkpoint `/app/checkpoints/predictions-es`,
 conservato nel volume Docker `streaming-checkpoints`. In caso di interruzione,
 usa queste informazioni per riprendere l’elaborazione, purché i messaggi
 necessari siano ancora disponibili in Kafka.
+
+La migrazione usa una nuova directory perché Spark registra gli offset dei due
+rami (live e `Finished`) separatamente. Al primo avvio rilegge gli eventi
+ancora disponibili in Kafka e riscrive i documenti con gli stessi ID.
 
 ## Scrittura su Elasticsearch
 
@@ -240,15 +259,15 @@ con `--jars`.
 Compose avvia Elasticsearch come cluster di un solo nodo (`es01`), con volume
 persistente e porta pubblicata su `127.0.0.1:9200`.
 
-Vengono salvati gli aggiornamenti in corso che superano i filtri e contengono 
-tutte le feature richieste, oltre agli eventi con stato Finished. 
-Ogni riga di output diventa un documento Elasticsearch contenente topic, 
-partizione e offset dell’evento Kafka originale e ID del batch.
+Vengono salvati gli aggiornamenti in corso che superano i filtri e contengono
+tutte le feature richieste, oltre agli eventi con stato Finished.
+Ogni riga di output diventa un documento Elasticsearch contenente topic,
+partizione e offset dell’evento Kafka originale.
 
-L’ID document_id=topic:partizione:offset permette al connettore di sovrascrivere 
+L’ID document_id=topic:partizione:offset permette al connettore di sovrascrivere
 lo stesso documento se un batch viene rieseguito. I campi null vengono conservati.
 
-Due aggiornamenti identici ricevuti con offset Kafka diversi producono documenti distinti: 
+Due aggiornamenti identici ricevuti con offset Kafka diversi producono documenti distinti:
 l’ID protegge dalla ripetizione della scrittura, ma non elimina gli snapshot ripetuti dalla sorgente.
 
 Per controllare lo stato del cluser, contare i documenti presenti nell'indice e visualizzarne i primi tre:
@@ -261,14 +280,19 @@ curl -s 'http://localhost:9200/tennis-predictions/_search?size=3&sort=timestamp:
 
 ## Visualization
 
-`kibana`, raggiungibile su `localhost:5601`, permette di visualizzare
-le previsioni salvate su Elasticsearch attraverso una dashboard. Nella directory `visualization` c'è un export della
-dashboard creata.
+In Kibana, su `localhost:5601`, importa gli oggetti da **Stack Management →
+Saved Objects → Import**.
 
-La directory `visualization` contiene l’export `general_dashboard.njson`,
-da importare manualmente in Kibana. Nell’ambiente di destinazione deve
-essere disponibile anche la vista dati utilizzata dalla dashboard,
-collegata all’indice `tennis-predictions`.
+- [data-set-match-dashboard.ndjson](visualization/data-set-match-dashboard.ndjson)
+  installa il workpad **Tabellone tennis** in **Canvas**, con il punteggio
+  in diretta e lo storico delle probabilità.
+- [general_dashboard.ndjson](visualization/general_dashboard.ndjson)
+  installa **General Dashboard** in **Dashboards** e la Data View **Data Set
+  Match Prediction**, disponibile anche in **Discover**.
+
+I dati arrivano in Elasticsearch dalla pipeline di ingestione e previsione.
+Per verificare gli indici e avviare la diretta di prova, vedi
+[Elasticsearch e Kibana](visualization/README.md).
 
 ## Licenza
 
