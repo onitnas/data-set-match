@@ -6,7 +6,7 @@ documenti per mostrarli. La dashboard non esegue addestramento o inferenza.
 
 ## Tabellone tennis in Canvas
 
-Apri [Tabellone tennis](http://localhost:5601/app/canvas#/workpad/workpad-tabellone-tennis/page/1)
+Apri [Tabellone tennis](http://localhost:5601/app/canvas/workpad/workpad-tabellone-tennis/page/1)
 e seleziona una coppia di giocatori nella colonna **Incontri**. All’apertura viene
 proposto il match con l’offset più recente. Il link di ciascun incontro conserva
 la selezione anche dopo un aggiornamento della pagina.
@@ -35,16 +35,38 @@ punteggio di quella previsione. A partita conclusa compare il vincitore.
    `docker compose up -d filebeat spark-streaming kibana`.
 2. In Mockoon apri [ws.json](../ingestion/data/ws.json) e premi **Start server**.
    L’ambiente legge un frame dalla cartella `ws/` ogni 5 secondi. Alcuni frame
-   consecutivi riportano lo stesso punteggio. Raggiunto il frame 724, il replay
-   continua a mostrare il risultato finale.
-3. Nel workpad apri **View → Auto refresh settings** e scegli **5 seconds**.
+   consecutivi riportano lo stesso punteggio. Il replay termina al frame
+   indicato da `lastIndex` nel data bucket `replayState` (326 nel replay
+   attuale) e continua a mostrare il risultato finale. Se cambi i file del
+   replay, imposta `lastIndex` sul numero dell’ultimo frame disponibile.
+   Per ripartire dal primo frame, ferma e riavvia il server Mockoon.
+3. Nel workpad apri **View → Auto refresh settings**, digita `5s`
+   in **Set a custom interval** e premi **Set**.
+   All’apertura di una nuova scheda, verifica che il refresh sia attivo.
    Per verificare il flusso guarda anche **Aggiornato alle**, che indica l’ora
-   del messaggio Kafka mostrato.
+   del messaggio Kafka mostrato. Il pulsante di aggiornamento nella barra
+   di Canvas permette di verificare subito l’ultimo punteggio. Il refresh
+   chiude l’eventuale scheda giocatore aperta.
 
 Per installarlo su un altro Kibana 9.5.5, apri **Stack Management → Saved Objects
-→ Import** e scegli [data-set-match-dashboard.ndjson](data-set-match-dashboard.ndjson). Il file
-include il workpad e la visualizzazione Vega incorporata. I dati restano nei
-due indici Elasticsearch del progetto.
+→ Import** e scegli [data-set-match-dashboard.ndjson](data-set-match-dashboard.ndjson).
+Apri quindi il workpad **Tabellone tennis** in **Canvas**. Per le sue query
+Vega e Canvas usano direttamente gli indici `tennis-scores` e
+`tennis-predictions`. L’import del workpad richiede che gli indici siano
+alimentati separatamente da Logstash e Spark.
+
+Per aggiornare un tabellone già importato, usa lo stesso spazio Kibana e
+sovrascrivi gli oggetti esistenti durante l’import. Il file aggiorna sia il
+workpad sia la visualizzazione Vega.
+
+## General Dashboard e Discover
+
+Per visualizzare le previsioni in **Dashboards** o **Discover**, importa
+[general_dashboard.ndjson](general_dashboard.ndjson) nello stesso spazio Kibana
+che usi per aprirli. L’export include **General Dashboard** e la Data View
+**Data Set Match Prediction**, che usa l’indice `tennis-predictions` e il
+campo temporale `iso_timestamp`. In **Discover**, seleziona questa Data View
+e un intervallo temporale che includa i documenti.
 
 ## Configurazione
 
@@ -104,13 +126,15 @@ eventi. Elasticsearch è accessibile su `http://localhost:9200`:
 
 ```bash
 curl -s 'http://localhost:9200/_cluster/health?pretty'
+curl -s 'http://localhost:9200/tennis-scores/_count?pretty'
 curl -s 'http://localhost:9200/tennis-predictions/_count?pretty'
 curl -s 'http://localhost:9200/tennis-predictions/_search?size=3&sort=timestamp:desc&pretty'
 curl -s 'http://localhost:5601/api/status'
 ```
 
-Apri [General Dashboard](http://localhost:5601/app/dashboards#/view/133faf11-21c3-4265-be0a-a0008b16cfa8)
-e scegli un intervallo temporale che includa le previsioni salvate.
+Apri [Tabellone tennis](http://localhost:5601/app/canvas/workpad/workpad-tabellone-tennis/page/1)
+per seguire la diretta. In [General Dashboard](http://localhost:5601/app/dashboards#/view/133faf11-21c3-4265-be0a-a0008b16cfa8)
+scegli un intervallo temporale che includa le previsioni salvate.
 
 ## Modificare e salvare la dashboard
 

@@ -116,6 +116,10 @@ Il modello utilizzato è `GBTClassifier` con 17 feature.
 - `is_tiebreak`, `tiebreak_target`, `tiebreak_score_a`, `tiebreak_score_b`.
 - `player_a_is_serving`.
 
+Durante l’inferenza Spark valuta ogni snapshot nei due ordini dei giocatori,
+riporta entrambe le probabilità allo stesso giocatore e ne fa la media. In
+questo modo l’ordine dei nomi nel feed non cambia la stima.
+
 **Prevenzione del data leakage:** le feature non contengono informazioni sul punto da prevedere o su eventi futuri.
 
 ## Addestramento del modello e valutazione
@@ -276,13 +280,19 @@ curl -s 'http://localhost:9200/tennis-predictions/_search?size=3&sort=timestamp:
 
 ## Visualization
 
-`kibana`, raggiungibile su `localhost:5601`, permette di visualizzare
-le previsioni salvate su Elasticsearch attraverso una dashboard. Nella directory `visualization` c'è un export della
-dashboard creata.
+In Kibana, su `localhost:5601`, importa gli oggetti da **Stack Management →
+Saved Objects → Import**.
 
-Su un’installazione nuova, importa [il tabellone Canvas](visualization/data-set-match-dashboard.ndjson)
-per caricare il workpad e la visualizzazione incorporata. Un clic sul giocatore
-apre la sua scheda sotto l’elenco degli incontri.
+- [data-set-match-dashboard.ndjson](visualization/data-set-match-dashboard.ndjson)
+  installa il workpad **Tabellone tennis** in **Canvas**, con il punteggio
+  in diretta e lo storico delle probabilità.
+- [general_dashboard.ndjson](visualization/general_dashboard.ndjson)
+  installa **General Dashboard** in **Dashboards** e la Data View **Data Set
+  Match Prediction**, disponibile anche in **Discover**.
+
+I dati arrivano in Elasticsearch dalla pipeline di ingestione e previsione.
+Per verificare gli indici e avviare la diretta di prova, vedi
+[Elasticsearch e Kibana](visualization/README.md).
 
 ## Licenza
 
